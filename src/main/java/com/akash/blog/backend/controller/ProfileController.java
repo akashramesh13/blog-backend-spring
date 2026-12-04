@@ -23,8 +23,8 @@ public class ProfileController {
     UserService userService;
     
     @GetMapping("/check")
-    public ResponseEntity<Void> checkAuth() {
-        return ResponseEntity.ok().build();
+    public ResponseEntity<UserDTO> checkAuth(Authentication authentication) {
+        return ResponseEntity.ok(userService.toUserDTO(userService.requireAuthenticatedUser(authentication)));
     }
 
     @GetMapping({"/{profileId}", "/"})

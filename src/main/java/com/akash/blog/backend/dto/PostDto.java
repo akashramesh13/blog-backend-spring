@@ -28,4 +28,5 @@ public class PostDto {
     private String thumbnail;
     private int likesCount;
     private boolean isLiked;
+    private String status;
 }

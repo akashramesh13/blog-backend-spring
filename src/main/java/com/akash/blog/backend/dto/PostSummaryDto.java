@@ -23,4 +23,5 @@ public class PostSummaryDto {
     private CategoryDto category;
     private int likesCount;
     private boolean isLiked;
+    private String status;
 }

@@ -12,6 +12,10 @@ import java.util.Set;
 @Document(collection = "posts")
 @Data
 public class Post {
+    public static final String STATUS_PENDING = "PENDING";
+    public static final String STATUS_APPROVED = "APPROVED";
+    public static final String STATUS_REJECTED = "REJECTED";
+
     @Id
     private String id;
     
@@ -37,4 +41,5 @@ public class Post {
     
     private String coverImage;
     private String thumbnail;
+    private String status = STATUS_APPROVED;
 }

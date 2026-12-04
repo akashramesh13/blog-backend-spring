@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
@@ -27,6 +28,15 @@ public class PostController {
     @Autowired
     private PostService postService;
 
+    private String resolveUsername(Authentication authentication) {
+        if (authentication != null
+                && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken)) {
+            return authentication.getName();
+        }
+        return "";
+    }
+
     @GetMapping("/")
     public Page<PostSummaryDto> getPosts(
         @RequestParam(required = false) String category, 
@@ -36,14 +46,12 @@ public class PostController {
         @RequestParam(defaultValue = "latest") String sortBy,
         Authentication authentication
     ) {
-        String username = (authentication != null && authentication.isAuthenticated()) ? authentication.getName() : "";
-        return postService.getPostsByCategory(category, search, page, size, sortBy, username);
+        return postService.getPostsByCategory(category, search, page, size, sortBy, resolveUsername(authentication));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<PostDto> getPostById(@PathVariable String id, Authentication authentication) {
-        String username = (authentication != null && authentication.isAuthenticated()) ? authentication.getName() : "";
-        PostDto post = postService.getPostById(id, username);
+        PostDto post = postService.getPostById(id, resolveUsername(authentication));
         if (post.getCoverImage() != null) {
             logger.info("Sending post with cover image that starts with: {}", 
                 post.getCoverImage().substring(0, Math.min(50, post.getCoverImage().length())));
@@ -79,8 +87,7 @@ public class PostController {
         @RequestParam(defaultValue = "10") int size,
         Authentication authentication
     ) {
-        String username = (authentication != null && authentication.isAuthenticated()) ? authentication.getName() : "";
-        return postService.getPostsByUserId(userId, page, size, username);
+        return postService.getPostsByUserId(userId, page, size, resolveUsername(authentication));
     }
 
     @GetMapping("/liked/{userId}")
@@ -90,7 +97,6 @@ public class PostController {
         @RequestParam(defaultValue = "10") int size,
         Authentication authentication
     ) {
-        String username = (authentication != null && authentication.isAuthenticated()) ? authentication.getName() : "";
-        return postService.getLikedPostsByUserId(userId, page, size, username);
+        return postService.getLikedPostsByUserId(userId, page, size, resolveUsername(authentication));
     }
 }

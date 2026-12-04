@@ -39,9 +39,19 @@ public class PostService {
     @Autowired
     private CategoryRepository categoryRepository;
 
+    @Autowired
+    private UserService userService;
+
+    private String resolvePostStatus(Post post) {
+        return (post != null && post.getStatus() != null && !post.getStatus().isBlank())
+            ? post.getStatus()
+            : Post.STATUS_APPROVED;
+    }
+
     public List<PostDto> getAllPosts(String username) {
         return postRepository.findAll().stream()
-            .map(this::convertToDto)
+            .filter(post -> Post.STATUS_APPROVED.equals(resolvePostStatus(post)))
+            .map(post -> convertToDto(post, username))
             .collect(Collectors.toList());
     }
     
@@ -59,33 +69,53 @@ public class PostService {
             
             logger.info("Found category: {} with id: {}", categoryName, category.getId());
             if (hasSearch) {
-                postPage = postRepository.findByCategoryIdAndTitleContainingIgnoreCase(category.getId(), search, pageable);
+                postPage = postRepository.findByStatusAndCategoryIdAndTitleContainingIgnoreCase(
+                    Post.STATUS_APPROVED, category.getId(), search, pageable);
             } else {
-                postPage = postRepository.findByCategoryId(category.getId(), pageable);
+                postPage = postRepository.findByStatusAndCategoryId(Post.STATUS_APPROVED, category.getId(), pageable);
             }
-            logger.info("Fetching posts for category: {}", categoryName);
+            logger.info("Fetching approved posts for category: {}", categoryName);
         } else {
             if (hasSearch) {
-                postPage = postRepository.findByTitleContainingIgnoreCase(search, pageable);
+                postPage = postRepository.findByStatusAndTitleContainingIgnoreCase(Post.STATUS_APPROVED, search, pageable);
             } else {
-                postPage = postRepository.findAllSummaries(pageable);
+                postPage = postRepository.findAllApprovedSummaries(pageable);
             }
-            logger.info("Fetching all posts");
+            logger.info("Fetching all approved posts");
         }
 
-        return postPage.map(post -> convertToSummaryDto(post, username));
+        User currentUser = (username != null && !username.isEmpty()) ? userRepository.findByUsername(username) : null;
+        return postPage.map(post -> convertToSummaryDto(post, currentUser));
     }
 
     public PostDto getPostById(String id, String username) {
-        return postRepository.findById(id)
-            .map(post -> convertToDto(post, username))
+        Post post = postRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        String status = resolvePostStatus(post);
+        if (!Post.STATUS_APPROVED.equals(status)) {
+            User requester = (username != null && !username.isEmpty()) ? userRepository.findByUsername(username) : null;
+            boolean isOwner = requester != null && post.getUser() != null && requester.getId().equals(post.getUser().getId());
+            boolean isAdmin = userService.isAdmin(requester);
+            if (!isOwner && !isAdmin) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This story is awaiting admin approval");
+            }
+        }
+
+        return convertToDto(post, username);
     }
 
     public PostDto createPost(PostDto postDto, String username) {
         User user = userRepository.findByUsername(username);
         if (user == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
+
+        if (!userService.isAdmitted(user)) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Your account must be admitted by an admin before you can write or submit posts"
+            );
         }
 
         Category category = null;
@@ -102,20 +132,34 @@ public class PostService {
         post.setCategory(category);
         post.setCreatedAt(LocalDateTime.now());
         post.setUpdatedAt(LocalDateTime.now());
+        post.setStatus(userService.isAdmin(user) ? Post.STATUS_APPROVED : Post.STATUS_PENDING);
 
         if (postDto.getCoverImage() != null && !postDto.getCoverImage().isEmpty()) {
             post.setCoverImage(extractBase64Data(postDto.getCoverImage()));
         }
 
         post = postRepository.save(post);
-        return convertToDto(post);
+        return convertToDto(post, username);
     }
 
     public PostDto updatePost(String id, PostDto postDto, String username) {
         Post post = postRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
-        if (!post.getUser().getUsername().equals(username)) {
+        User requester = userRepository.findByUsername(username);
+        if (requester == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
+
+        if (!userService.isAdmitted(requester)) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Your account must be admitted by an admin before you can edit posts"
+            );
+        }
+
+        boolean isOwner = post.getUser() != null && post.getUser().getId().equals(requester.getId());
+        if (!isOwner && !userService.isAdmin(requester)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unauthorized to update this post");
         }
 
@@ -130,20 +174,28 @@ public class PostService {
         post.setContent(postDto.getContent());
         post.setCategory(category);
         post.setUpdatedAt(LocalDateTime.now());
+        // Edits by regular users require re-approval before appearing on the public feed
+        post.setStatus(userService.isAdmin(requester) ? Post.STATUS_APPROVED : Post.STATUS_PENDING);
 
         if (postDto.getCoverImage() != null && !postDto.getCoverImage().isEmpty()) {
             post.setCoverImage(extractBase64Data(postDto.getCoverImage()));
         }
 
         post = postRepository.save(post);
-        return convertToDto(post);
+        return convertToDto(post, username);
     }
 
     public void deletePost(String id, String username) {
         Post post = postRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
-        if (!post.getUser().getUsername().equals(username)) {
+        User requester = (username != null && !username.isEmpty()) ? userRepository.findByUsername(username) : null;
+        if (requester == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
+
+        boolean isOwner = post.getUser() != null && post.getUser().getId().equals(requester.getId());
+        if (!isOwner && !userService.isAdmin(requester)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unauthorized to delete this post");
         }
 
@@ -153,6 +205,10 @@ public class PostService {
     public PostDto toggleLike(String id, String username) {
         Post post = postRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        if (!Post.STATUS_APPROVED.equals(resolvePostStatus(post))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot like a post that has not been approved");
+        }
         
         User user = userRepository.findByUsername(username);
         if (user == null) {
@@ -177,12 +233,54 @@ public class PostService {
     
     public Page<PostSummaryDto> getPostsByUserId(String userId, int page, int size, String username) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        return postRepository.findByUserId(userId, pageable).map(post -> convertToSummaryDto(post, username));
+        User currentUser = (username != null && !username.isEmpty()) ? userRepository.findByUsername(username) : null;
+        boolean canViewUnapproved = currentUser != null && (userService.isAdmin(currentUser) || userId.equals(currentUser.getId()));
+        Page<Post> postPage = canViewUnapproved
+            ? postRepository.findByUserId(userId, pageable)
+            : postRepository.findByUserIdAndStatus(userId, Post.STATUS_APPROVED, pageable);
+        return postPage.map(post -> convertToSummaryDto(post, currentUser));
     }
     
     public Page<PostSummaryDto> getLikedPostsByUserId(String userId, int page, int size, String username) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        return postRepository.findByLikedByContaining(userId, pageable).map(post -> convertToSummaryDto(post, username));
+        User currentUser = (username != null && !username.isEmpty()) ? userRepository.findByUsername(username) : null;
+        return postRepository.findByLikedByContainingAndStatus(userId, Post.STATUS_APPROVED, pageable)
+            .map(post -> convertToSummaryDto(post, currentUser));
+    }
+
+    public Page<PostSummaryDto> getAdminPosts(String statusFilter, String search, int page, int size, User admin) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        boolean hasStatus = statusFilter != null && !statusFilter.isBlank() && !"ALL".equalsIgnoreCase(statusFilter);
+        boolean hasSearch = search != null && !search.isBlank();
+
+        Page<Post> postPage;
+        if (hasStatus) {
+            String normalizedStatus = statusFilter.trim().toUpperCase();
+            postPage = hasSearch
+                ? postRepository.findByStatusAndTitleContainingIgnoreCase(normalizedStatus, search.trim(), pageable)
+                : postRepository.findAdminSummariesByStatus(normalizedStatus, pageable);
+        } else {
+            postPage = hasSearch
+                ? postRepository.findByTitleContainingIgnoreCase(search.trim(), pageable)
+                : postRepository.findAllAdminSummaries(pageable);
+        }
+
+        return postPage.map(post -> convertToSummaryDto(post, admin));
+    }
+
+    public PostSummaryDto updatePostStatus(String id, String status, User admin) {
+        Post post = postRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        post.setStatus(status);
+        post = postRepository.save(post);
+        return convertToSummaryDto(post, admin);
+    }
+
+    public void adminDeletePost(String id) {
+        if (!postRepository.existsById(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+        }
+        postRepository.deleteById(id);
     }
     
     private String extractBase64Data(String base64Image) {
@@ -196,7 +294,7 @@ public class PostService {
         return base64Image.trim();
     }
 
-    private PostSummaryDto convertToSummaryDto(Post post, String username) {
+    private PostSummaryDto convertToSummaryDto(Post post, User currentUser) {
         PostSummaryDto dto = new PostSummaryDto();
         dto.setId(post.getId());
         dto.setTitle(post.getTitle());
@@ -205,16 +303,16 @@ public class PostService {
         dto.setCreatedAt(post.getCreatedAt());
         dto.setUpdatedAt(post.getUpdatedAt());
         dto.setLikesCount(post.getLikesCount());
+        dto.setStatus(resolvePostStatus(post));
 
         if (post.getCategory() != null) {
             dto.setCategory(new CategoryDto(post.getCategory().getId(), post.getCategory().getName()));
         }
 
-        if (username != null && !username.isEmpty()) {
-            dto.setOwner(post.getUser() != null && post.getUser().getUsername().equals(username));
-            User user = userRepository.findByUsername(username);
-            if (user != null && post.getLikedBy() != null) {
-                dto.setLiked(post.getLikedBy().contains(user.getId()));
+        if (currentUser != null) {
+            dto.setOwner(post.getUser() != null && post.getUser().getId().equals(currentUser.getId()));
+            if (post.getLikedBy() != null) {
+                dto.setLiked(post.getLikedBy().contains(currentUser.getId()));
             }
         }
 
@@ -242,7 +340,7 @@ public class PostService {
     }
 
     private UserDTO convertUserToUserDto(User user) {
-        return new UserDTO(user.getId(), user.getUsername(), user.getAvatar(), user.getBio(), user.getProfileTitle());
+        return userService.toUserDTO(user);
     }
 
     private PostDto convertToDto(Post post) {
@@ -254,6 +352,7 @@ public class PostService {
         dto.setUser(convertUserToUserDto(post.getUser()));
         dto.setCreatedAt(post.getCreatedAt());
         dto.setUpdatedAt(post.getUpdatedAt());
+        dto.setStatus(resolvePostStatus(post));
         
         if (post.getCategory() != null) {
             dto.setCategory(new CategoryDto(post.getCategory().getId(), post.getCategory().getName()));

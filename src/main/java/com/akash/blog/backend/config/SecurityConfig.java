@@ -3,10 +3,11 @@ package com.akash.blog.backend.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.context.SecurityContextPersistenceFilter;
 
 import com.akash.blog.backend.filter.CustomSessionFilter;
@@ -17,18 +18,26 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-            .cors().and()
-            .csrf().disable()
-            .authorizeHttpRequests()
-            // Restrict edit, create, and delete to authenticated users only
-            .requestMatchers(HttpMethod.POST, "/posts", "/posts/").authenticated()
-            .requestMatchers(HttpMethod.PUT, "/posts/{id}").authenticated()
-            .requestMatchers(HttpMethod.DELETE, "/posts/{id}").authenticated()
-            // Public routes (anyone can access these)
-            .requestMatchers("/", "/posts/", "/posts/**", "/login", "/register", "/category/**", "/actuator/health", "/rss.xml").permitAll()
-            .anyRequest().authenticated()  // Require authentication for any other requests
-            .and()
-            .formLogin().disable()
+            .cors(Customizer.withDefaults())
+            .csrf(csrf -> csrf.disable())
+            .authorizeHttpRequests(auth -> auth
+                // Admin endpoints require authentication (role verified live against MongoDB in AdminController)
+                .requestMatchers("/admin/**").authenticated()
+                // Restrict edit, create, delete, like, and category creation to authenticated users
+                .requestMatchers(HttpMethod.POST, "/posts", "/posts/").authenticated()
+                .requestMatchers(HttpMethod.POST, "/posts/*/like").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/posts/**").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/posts/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/category", "/category/**").authenticated()
+                // Public routes (anyone can read approved content)
+                .requestMatchers(HttpMethod.GET, "/", "/posts/", "/posts/**", "/category/**", "/rss.xml").permitAll()
+                .requestMatchers("/login", "/register", "/actuator/health").permitAll()
+                .anyRequest().authenticated()
+            )
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+            )
+            .formLogin(form -> form.disable())
             .addFilterBefore(new CustomSessionFilter(), SecurityContextPersistenceFilter.class);
 
         return http.build();

@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -18,7 +19,7 @@ import com.akash.blog.backend.dto.UserDTO;
 import com.akash.blog.backend.entity.User;
 import com.akash.blog.backend.service.UserService;
 
-import java.util.Collections;
+import java.util.List;
 
 @RestController
 @RequestMapping("/login")
@@ -38,8 +39,11 @@ public class LoginController {
 
 			User user = userService.authenticate(reqUser.getUsername(), reqUser.getPassword());
 			if (user != null) {
-				Authentication auth = new UsernamePasswordAuthenticationToken(user.getUsername(), null,
-						Collections.emptyList());
+				String role = userService.resolveRole(user);
+				Authentication auth = new UsernamePasswordAuthenticationToken(
+						user.getUsername(),
+						null,
+						List.of(new SimpleGrantedAuthority("ROLE_" + role)));
 
 				SecurityContextHolder.getContext().setAuthentication(auth);
 
@@ -47,8 +51,8 @@ public class LoginController {
 						SecurityContextHolder.getContext());
 
 				request.getSession().setAttribute("userId", user.getId());
-				UserDTO userDto = new UserDTO(user.getId(), user.getUsername(), user.getAvatar(), user.getBio(), user.getProfileTitle());
-				logger.info("User {} logged in successfully", user.getUsername());
+				UserDTO userDto = userService.toUserDTO(user);
+				logger.info("User {} logged in successfully with role {}", user.getUsername(), role);
 				return ResponseEntity.ok(userDto);
 			} else {
 				logger.warn("Failed login attempt for username: {}", reqUser.getUsername());

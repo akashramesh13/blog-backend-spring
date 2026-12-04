@@ -6,7 +6,13 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.akash.blog.backend.dto.CategoryDto;
 import com.akash.blog.backend.entity.Category;
@@ -19,67 +25,64 @@ public class CategoryService {
 
 	@Autowired
 	private CategoryRepository categoryRepository;
+
+	@Autowired(required = false)
+	private MongoTemplate mongoTemplate;
 	
 	public List<CategoryDto> findAllCategories() {
-		try {
-			return categoryRepository.findAll().stream()
-				.map(this::convertToDto)
-				.collect(Collectors.toList());
-		} catch (Exception e) {
-			logger.error("Error fetching all categories", e);
-			throw new RuntimeException("Failed to fetch categories");
-		}
+		return categoryRepository.findAll().stream()
+			.map(this::convertToDto)
+			.collect(Collectors.toList());
 	}
 	
 	public CategoryDto createCategory(CategoryDto categoryDto) {
-		try {
-			// Check if category name already exists
-			if (categoryRepository.findByName(categoryDto.getName()).isPresent()) {
-				throw new RuntimeException("Category with name '" + categoryDto.getName() + "' already exists");
-			}
-
-			Category category = new Category();
-			category.setName(categoryDto.getName());
-			category = categoryRepository.save(category);
-			return convertToDto(category);
-		} catch (Exception e) {
-			logger.error("Error creating category: {}", categoryDto.getName(), e);
-			throw new RuntimeException("Failed to create category");
+		String name = categoryDto != null && categoryDto.getName() != null ? categoryDto.getName().trim() : "";
+		if (name.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category name cannot be blank");
 		}
+		if (categoryRepository.findByName(name).isPresent()) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "Category '" + name + "' already exists");
+		}
+
+		Category category = new Category();
+		category.setName(name);
+		category = categoryRepository.save(category);
+		return convertToDto(category);
 	}
 
 	public CategoryDto updateCategory(String id, CategoryDto categoryDto) {
-		try {
-			Category category = categoryRepository.findById(id)
-				.orElseThrow(() -> new RuntimeException("Category not found"));
+		Category category = categoryRepository.findById(id)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found"));
 
-			// Check if new name is already taken by another category
-			if (!category.getName().equals(categoryDto.getName())) {
-				categoryRepository.findByName(categoryDto.getName())
-					.ifPresent(existing -> {
-						throw new RuntimeException("Category with name '" + categoryDto.getName() + "' already exists");
-					});
-			}
-
-			category.setName(categoryDto.getName());
-			category = categoryRepository.save(category);
-			return convertToDto(category);
-		} catch (Exception e) {
-			logger.error("Error updating category: {}", id, e);
-			throw new RuntimeException("Failed to update category");
+		String newName = categoryDto != null && categoryDto.getName() != null ? categoryDto.getName().trim() : "";
+		if (newName.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category name cannot be blank");
 		}
+
+		if (!category.getName().equalsIgnoreCase(newName)) {
+			categoryRepository.findByName(newName).ifPresent(existing -> {
+				if (!existing.getId().equals(id)) {
+					throw new ResponseStatusException(HttpStatus.CONFLICT, "Category '" + newName + "' already exists");
+				}
+			});
+		}
+
+		category.setName(newName);
+		category = categoryRepository.save(category);
+		return convertToDto(category);
 	}
 
 	public void deleteCategory(String id) {
-		try {
-			if (!categoryRepository.existsById(id)) {
-				throw new RuntimeException("Category not found");
-			}
-			categoryRepository.deleteById(id);
-		} catch (Exception e) {
-			logger.error("Error deleting category: {}", id, e);
-			throw new RuntimeException("Failed to delete category");
+		if (!categoryRepository.existsById(id)) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
 		}
+		// Unlink category reference from existing posts to avoid broken DBRefs
+		if (mongoTemplate != null) {
+			Query query = new Query(Criteria.where("category.$id").is(id));
+			mongoTemplate.updateMulti(query, new Update().unset("category"), "posts");
+		}
+		logger.info("Deleted category {}", id);
+		categoryRepository.deleteById(id);
 	}
 	
 	private CategoryDto convertToDto(Category category) {
