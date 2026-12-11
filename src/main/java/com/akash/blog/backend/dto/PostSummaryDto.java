@@ -24,4 +24,5 @@ public class PostSummaryDto {
     private int likesCount;
     private boolean isLiked;
     private String status;
+    private boolean pinned;
 }

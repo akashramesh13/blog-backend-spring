@@ -42,4 +42,5 @@ public class Post {
     private String coverImage;
     private String thumbnail;
     private String status = STATUS_APPROVED;
+    private boolean pinned = false;
 }

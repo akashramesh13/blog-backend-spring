@@ -74,6 +74,13 @@ public class MongoInitializer implements CommandLineRunner {
         mongoTemplate.indexOps("categories").ensureIndex(
             new Index().on("name", org.springframework.data.domain.Sort.Direction.ASC).unique().background()
         );
+
+        mongoTemplate.indexOps("comments").ensureIndex(
+            new Index()
+                .on("postId", org.springframework.data.domain.Sort.Direction.ASC)
+                .on("createdAt", org.springframework.data.domain.Sort.Direction.DESC)
+                .background()
+        );
     }
 
     private void createDefaultCategories() {

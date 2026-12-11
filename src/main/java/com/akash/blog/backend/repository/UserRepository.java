@@ -16,6 +16,7 @@ public interface UserRepository extends MongoRepository<User, String> {
     Optional<User> findById(String id);
     List<User> findByRole(String role);
     Page<User> findByAdmitted(Boolean admitted, Pageable pageable);
+    List<User> findByUsernameContainingIgnoreCase(String username);
     Page<User> findByUsernameContainingIgnoreCase(String username, Pageable pageable);
     Page<User> findByAdmittedAndUsernameContainingIgnoreCase(Boolean admitted, String username, Pageable pageable);
     long countByAdmitted(Boolean admitted);

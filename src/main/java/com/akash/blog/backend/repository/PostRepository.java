@@ -19,6 +19,41 @@ public interface PostRepository extends MongoRepository<Post, String> {
     @Query(value = "{ 'status': ?0 }", fields = "{ 'content': 0, 'coverImage': 0, 'thumbnail': 0 }")
     Page<Post> findAdminSummariesByStatus(String status, Pageable pageable);
 
+    @Query(
+        value = "{ 'status': ?0, '$or': [ " +
+                "{ 'title': { '$regex': ?1, '$options': 'i' } }, " +
+                "{ 'subtitle': { '$regex': ?1, '$options': 'i' } }, " +
+                "{ 'content': { '$regex': ?1, '$options': 'i' } }, " +
+                "{ 'category.$id': { '$in': ?2 } }, " +
+                "{ 'user.$id': { '$in': ?3 } } " +
+                "] }",
+        fields = "{ 'content': 0, 'coverImage': 0, 'thumbnail': 0 }"
+    )
+    Page<Post> searchByStatusAcrossAllFields(String status, String regex, List<Object> categoryIds, List<Object> userIds, Pageable pageable);
+
+    @Query(
+        value = "{ 'status': ?0, 'category.$id': ?1, '$or': [ " +
+                "{ 'title': { '$regex': ?2, '$options': 'i' } }, " +
+                "{ 'subtitle': { '$regex': ?2, '$options': 'i' } }, " +
+                "{ 'content': { '$regex': ?2, '$options': 'i' } }, " +
+                "{ 'user.$id': { '$in': ?3 } } " +
+                "] }",
+        fields = "{ 'content': 0, 'coverImage': 0, 'thumbnail': 0 }"
+    )
+    Page<Post> searchByStatusAndCategoryAcrossAllFields(String status, Object categoryId, String regex, List<Object> userIds, Pageable pageable);
+
+    @Query(
+        value = "{ '$or': [ " +
+                "{ 'title': { '$regex': ?0, '$options': 'i' } }, " +
+                "{ 'subtitle': { '$regex': ?0, '$options': 'i' } }, " +
+                "{ 'content': { '$regex': ?0, '$options': 'i' } }, " +
+                "{ 'category.$id': { '$in': ?1 } }, " +
+                "{ 'user.$id': { '$in': ?2 } } " +
+                "] }",
+        fields = "{ 'content': 0, 'coverImage': 0, 'thumbnail': 0 }"
+    )
+    Page<Post> searchAllAdminAcrossAllFields(String regex, List<Object> categoryIds, List<Object> userIds, Pageable pageable);
+
     Page<Post> findByStatusAndCategoryId(String status, String categoryId, Pageable pageable);
 
     Page<Post> findByStatusAndTitleContainingIgnoreCase(String status, String title, Pageable pageable);

@@ -8,8 +8,10 @@ import com.akash.blog.backend.entity.Category;
 import com.akash.blog.backend.entity.Post;
 import com.akash.blog.backend.entity.User;
 import com.akash.blog.backend.repository.CategoryRepository;
+import com.akash.blog.backend.repository.CommentRepository;
 import com.akash.blog.backend.repository.PostRepository;
 import com.akash.blog.backend.repository.UserRepository;
+import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,13 +24,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class PostService {
 
     private static final Logger logger = LoggerFactory.getLogger(PostService.class);
+    private static final Pattern REGEX_META = Pattern.compile("[\\\\.*+?^${}()|\\[\\]]");
 
     @Autowired
     private PostRepository postRepository;
@@ -39,8 +44,39 @@ public class PostService {
     @Autowired
     private CategoryRepository categoryRepository;
 
+    @Autowired(required = false)
+    private CommentRepository commentRepository;
+
     @Autowired
     private UserService userService;
+
+    private Object toMongoId(String id) {
+        return (id != null && ObjectId.isValid(id)) ? new ObjectId(id) : id;
+    }
+
+    private String escapeRegex(String input) {
+        return REGEX_META.matcher(input).replaceAll("\\\\$0");
+    }
+
+    private List<Object> findMatchingCategoryIds(String term) {
+        List<Category> categories = categoryRepository.findByNameContainingIgnoreCase(term);
+        if (categories == null || categories.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return categories.stream()
+            .map(c -> toMongoId(c.getId()))
+            .collect(Collectors.toList());
+    }
+
+    private List<Object> findMatchingUserIds(String term) {
+        List<User> users = userRepository.findByUsernameContainingIgnoreCase(term);
+        if (users == null || users.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return users.stream()
+            .map(u -> toMongoId(u.getId()))
+            .collect(Collectors.toList());
+    }
 
     private String resolvePostStatus(Post post) {
         return (post != null && post.getStatus() != null && !post.getStatus().isBlank())
@@ -57,11 +93,14 @@ public class PostService {
     
     public Page<PostSummaryDto> getPostsByCategory(String categoryName, String search, int page, int size, String sortBy, String username) {
         String sortProperty = "likes".equalsIgnoreCase(sortBy) ? "likesCount" : "createdAt";
-        Pageable pageable = PageRequest.of(page, size, Sort.by(sortProperty).descending());
+        Sort sort = "likes".equalsIgnoreCase(sortBy)
+            ? Sort.by(Sort.Order.desc(sortProperty))
+            : Sort.by(Sort.Order.desc("pinned"), Sort.Order.desc(sortProperty));
+        Pageable pageable = PageRequest.of(page, size, sort);
         Page<Post> postPage;
 
-        boolean hasCategory = categoryName != null && !categoryName.isEmpty();
-        boolean hasSearch = search != null && !search.isEmpty();
+        boolean hasCategory = categoryName != null && !categoryName.isBlank();
+        boolean hasSearch = search != null && !search.isBlank();
 
         if (hasCategory) {
             Category category = categoryRepository.findByName(categoryName)
@@ -69,15 +108,28 @@ public class PostService {
             
             logger.info("Found category: {} with id: {}", categoryName, category.getId());
             if (hasSearch) {
-                postPage = postRepository.findByStatusAndCategoryIdAndTitleContainingIgnoreCase(
-                    Post.STATUS_APPROVED, category.getId(), search, pageable);
+                String trimmed = search.trim();
+                postPage = postRepository.searchByStatusAndCategoryAcrossAllFields(
+                    Post.STATUS_APPROVED,
+                    toMongoId(category.getId()),
+                    escapeRegex(trimmed),
+                    findMatchingUserIds(trimmed),
+                    pageable
+                );
             } else {
                 postPage = postRepository.findByStatusAndCategoryId(Post.STATUS_APPROVED, category.getId(), pageable);
             }
             logger.info("Fetching approved posts for category: {}", categoryName);
         } else {
             if (hasSearch) {
-                postPage = postRepository.findByStatusAndTitleContainingIgnoreCase(Post.STATUS_APPROVED, search, pageable);
+                String trimmed = search.trim();
+                postPage = postRepository.searchByStatusAcrossAllFields(
+                    Post.STATUS_APPROVED,
+                    escapeRegex(trimmed),
+                    findMatchingCategoryIds(trimmed),
+                    findMatchingUserIds(trimmed),
+                    pageable
+                );
             } else {
                 postPage = postRepository.findAllApprovedSummaries(pageable);
             }
@@ -199,6 +251,9 @@ public class PostService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unauthorized to delete this post");
         }
 
+        if (commentRepository != null) {
+            commentRepository.deleteByPostId(id);
+        }
         postRepository.deleteById(id);
     }
     
@@ -256,13 +311,30 @@ public class PostService {
         Page<Post> postPage;
         if (hasStatus) {
             String normalizedStatus = statusFilter.trim().toUpperCase();
-            postPage = hasSearch
-                ? postRepository.findByStatusAndTitleContainingIgnoreCase(normalizedStatus, search.trim(), pageable)
-                : postRepository.findAdminSummariesByStatus(normalizedStatus, pageable);
+            if (hasSearch) {
+                String trimmed = search.trim();
+                postPage = postRepository.searchByStatusAcrossAllFields(
+                    normalizedStatus,
+                    escapeRegex(trimmed),
+                    findMatchingCategoryIds(trimmed),
+                    findMatchingUserIds(trimmed),
+                    pageable
+                );
+            } else {
+                postPage = postRepository.findAdminSummariesByStatus(normalizedStatus, pageable);
+            }
         } else {
-            postPage = hasSearch
-                ? postRepository.findByTitleContainingIgnoreCase(search.trim(), pageable)
-                : postRepository.findAllAdminSummaries(pageable);
+            if (hasSearch) {
+                String trimmed = search.trim();
+                postPage = postRepository.searchAllAdminAcrossAllFields(
+                    escapeRegex(trimmed),
+                    findMatchingCategoryIds(trimmed),
+                    findMatchingUserIds(trimmed),
+                    pageable
+                );
+            } else {
+                postPage = postRepository.findAllAdminSummaries(pageable);
+            }
         }
 
         return postPage.map(post -> convertToSummaryDto(post, admin));
@@ -276,9 +348,20 @@ public class PostService {
         return convertToSummaryDto(post, admin);
     }
 
+    public PostSummaryDto updatePostPinned(String id, boolean pinned, User admin) {
+        Post post = postRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+        post.setPinned(pinned);
+        post = postRepository.save(post);
+        return convertToSummaryDto(post, admin);
+    }
+
     public void adminDeletePost(String id) {
         if (!postRepository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found");
+        }
+        if (commentRepository != null) {
+            commentRepository.deleteByPostId(id);
         }
         postRepository.deleteById(id);
     }
@@ -304,6 +387,7 @@ public class PostService {
         dto.setUpdatedAt(post.getUpdatedAt());
         dto.setLikesCount(post.getLikesCount());
         dto.setStatus(resolvePostStatus(post));
+        dto.setPinned(post.isPinned());
 
         if (post.getCategory() != null) {
             dto.setCategory(new CategoryDto(post.getCategory().getId(), post.getCategory().getName()));
@@ -353,6 +437,7 @@ public class PostService {
         dto.setCreatedAt(post.getCreatedAt());
         dto.setUpdatedAt(post.getUpdatedAt());
         dto.setStatus(resolvePostStatus(post));
+        dto.setPinned(post.isPinned());
         
         if (post.getCategory() != null) {
             dto.setCategory(new CategoryDto(post.getCategory().getId(), post.getCategory().getName()));

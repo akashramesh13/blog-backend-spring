@@ -85,6 +85,16 @@ public class AdminController {
         return ResponseEntity.ok(postService.updatePostStatus(id, Post.STATUS_REJECTED, admin));
     }
 
+    @PutMapping("/posts/{id}/pin")
+    public ResponseEntity<PostSummaryDto> setPostPinned(
+        @PathVariable String id,
+        @RequestParam(defaultValue = "true") boolean pinned,
+        Authentication authentication
+    ) {
+        User admin = userService.requireAdmin(authentication);
+        return ResponseEntity.ok(postService.updatePostPinned(id, pinned, admin));
+    }
+
     @DeleteMapping("/posts/{id}")
     public ResponseEntity<Void> deleteAnyPost(@PathVariable String id, Authentication authentication) {
         userService.requireAdmin(authentication);
