@@ -20,6 +20,7 @@ public class Post {
     private String id;
     
     private String title;
+    private java.util.List<String> tags;
     
     private String subtitle;
     

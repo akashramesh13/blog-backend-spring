@@ -91,6 +91,19 @@ public class PostService {
             .collect(Collectors.toList());
     }
     
+    static List<String> normalizeTags(List<String> input) {
+        List<String> tags = input.stream()
+            .filter(java.util.Objects::nonNull)
+            .flatMap(value -> java.util.Arrays.stream(value.split("[#,\\s]+")))
+            .filter(value -> !value.isBlank())
+            .map(value -> value.toLowerCase(java.util.Locale.ROOT))
+            .distinct().limit(11).toList();
+        if (tags.size() > 10 || tags.stream().anyMatch(tag -> !tag.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}_-]{0,31}"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use up to 10 valid tags of 1–32 characters");
+        }
+        return tags;
+    }
+
     public Page<PostSummaryDto> getPostsByCategory(String categoryName, String search, int page, int size, String sortBy, String username) {
         String sortProperty = "likes".equalsIgnoreCase(sortBy) ? "likesCount" : "createdAt";
         Sort sort = "likes".equalsIgnoreCase(sortBy)
@@ -102,12 +115,16 @@ public class PostService {
         boolean hasCategory = categoryName != null && !categoryName.isBlank();
         boolean hasSearch = search != null && !search.isBlank();
 
+        List<String> tags = hasSearch && search.strip().startsWith("#")
+            ? normalizeTags(List.of(search)) : List.of();
         if (hasCategory) {
             Category category = categoryRepository.findByName(categoryName)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found: " + categoryName));
             
             logger.info("Found category: {} with id: {}", categoryName, category.getId());
-            if (hasSearch) {
+            if (!tags.isEmpty()) {
+                postPage = postRepository.findTaggedInCategory(Post.STATUS_APPROVED, toMongoId(category.getId()), tags, pageable);
+            } else if (hasSearch) {
                 String trimmed = search.trim();
                 postPage = postRepository.searchByStatusAndCategoryAcrossAllFields(
                     Post.STATUS_APPROVED,
@@ -121,7 +138,9 @@ public class PostService {
             }
             logger.info("Fetching approved posts for category: {}", categoryName);
         } else {
-            if (hasSearch) {
+            if (!tags.isEmpty()) {
+                postPage = postRepository.findTagged(Post.STATUS_APPROVED, tags, pageable);
+            } else if (hasSearch) {
                 String trimmed = search.trim();
                 postPage = postRepository.searchByStatusAcrossAllFields(
                     Post.STATUS_APPROVED,
@@ -178,6 +197,9 @@ public class PostService {
 
         Post post = new Post();
         post.setTitle(postDto.getTitle());
+        if (postDto.getTags() != null) {
+            post.setTags(normalizeTags(postDto.getTags()));
+        }
         post.setSubtitle(postDto.getSubtitle());
         post.setContent(postDto.getContent());
         post.setUser(user);
@@ -222,6 +244,9 @@ public class PostService {
         }
 
         post.setTitle(postDto.getTitle());
+        if (postDto.getTags() != null) {
+            post.setTags(normalizeTags(postDto.getTags()));
+        }
         post.setSubtitle(postDto.getSubtitle());
         post.setContent(postDto.getContent());
         post.setCategory(category);
@@ -381,6 +406,7 @@ public class PostService {
         PostSummaryDto dto = new PostSummaryDto();
         dto.setId(post.getId());
         dto.setTitle(post.getTitle());
+        dto.setTags(post.getTags() == null ? List.of() : post.getTags());
         dto.setSubtitle(post.getSubtitle());
         dto.setUser(convertUserToSummaryUserDto(post.getUser()));
         dto.setCreatedAt(post.getCreatedAt());
@@ -431,6 +457,7 @@ public class PostService {
         PostDto dto = new PostDto();
         dto.setId(post.getId());
         dto.setTitle(post.getTitle());
+        dto.setTags(post.getTags() == null ? List.of() : post.getTags());
         dto.setSubtitle(post.getSubtitle());
         dto.setContent(post.getContent());
         dto.setUser(convertUserToUserDto(post.getUser()));

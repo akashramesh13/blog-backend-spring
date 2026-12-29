@@ -15,6 +15,7 @@ import lombok.NoArgsConstructor;
 public class PostSummaryDto {
     private String id;
     private String title;
+    private java.util.List<String> tags;
     private String subtitle;
     private UserDTO user;
     private LocalDateTime createdAt;

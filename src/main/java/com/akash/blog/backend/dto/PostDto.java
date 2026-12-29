@@ -14,6 +14,7 @@ public class PostDto {
     
     @NotBlank(message = "Title cannot be blank")
     private String title;
+    private java.util.List<String> tags;
     
     private String subtitle;
     

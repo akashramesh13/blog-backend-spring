@@ -190,4 +190,13 @@ class CommentAndSearchTest {
             any(Pageable.class)
         );
     }
+
+    @Test
+    void hashtagSearchRequiresAllTagsAndApprovedStatus() {
+        var tags = List.of("design", "android");
+        when(postRepository.findTagged(eq(Post.STATUS_APPROVED), eq(tags), any(Pageable.class)))
+            .thenReturn(new PageImpl<>(List.of()));
+        postService.getPostsByCategory(null, "#Design #android", 0, 5, "latest", "");
+        verify(postRepository).findTagged(eq(Post.STATUS_APPROVED), eq(tags), any(Pageable.class));
+    }
 }
