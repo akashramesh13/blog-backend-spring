@@ -26,7 +26,9 @@ public class PostDto {
     private boolean isOwner;
     private CategoryDto category;
     private String coverImage;
-    private String thumbnail;
+    private String summary;
+    private String summarySource;
+    private boolean aiSummaryAvailable;
     private int likesCount;
     private boolean isLiked;
     private String status;

@@ -41,7 +41,8 @@ public class Post {
     private Category category;
     
     private String coverImage;
-    private String thumbnail;
+    private String summary;
+    private String summarySource;
     private String status = STATUS_APPROVED;
     private boolean pinned = false;
 }

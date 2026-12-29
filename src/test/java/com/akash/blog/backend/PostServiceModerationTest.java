@@ -7,7 +7,9 @@ import com.akash.blog.backend.repository.CategoryRepository;
 import com.akash.blog.backend.repository.PostRepository;
 import com.akash.blog.backend.repository.UserRepository;
 import com.akash.blog.backend.service.PostService;
+import com.akash.blog.backend.service.SummaryService;
 import com.akash.blog.backend.service.UserService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,6 +56,11 @@ class PostServiceModerationTest {
         userService = new UserService();
         ReflectionTestUtils.setField(userService, "userRepository", userRepository);
         ReflectionTestUtils.setField(postService, "userService", userService);
+        ReflectionTestUtils.setField(
+            postService,
+            "summaryService",
+            new SummaryService(new ObjectMapper(), "", "", "", "", "")
+        );
 
         pendingUser = new User();
         pendingUser.setId("u-pending");

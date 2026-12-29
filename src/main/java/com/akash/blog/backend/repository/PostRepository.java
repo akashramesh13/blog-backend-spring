@@ -7,9 +7,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 
+import org.springframework.data.mongodb.repository.Update;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface PostRepository extends MongoRepository<Post, String> {
+    @Query("{ '_id': ?0, 'updatedAt': ?1 }")
+    @Update("{ '$set': { 'summary': ?2, 'summarySource': ?3 } }")
+    void updateSummary(String id, LocalDateTime updatedAt, String summary, String source);
+
+
     @Query(value = "{ 'status': 'APPROVED' }", fields = "{ 'content': 0, 'coverImage': 0, 'thumbnail': 0 }")
     Page<Post> findAllApprovedSummaries(Pageable pageable);
 

@@ -50,6 +50,9 @@ public class PostService {
     @Autowired
     private UserService userService;
 
+    @Autowired
+    private SummaryService summaryService;
+
     private Object toMongoId(String id) {
         return (id != null && ObjectId.isValid(id)) ? new ObjectId(id) : id;
     }
@@ -173,7 +176,40 @@ public class PostService {
             }
         }
 
+        if (post.getSummary() == null || post.getSummary().isBlank()) {
+            refreshSummary(post);
+        }
+
         return convertToDto(post, username);
+    }
+
+    public PostDto regenerateSummary(String id, String username) {
+        Post post = postRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
+
+        User requester = userRepository.findByUsername(username);
+        if (requester == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
+        boolean isOwner = post.getUser() != null && post.getUser().getId().equals(requester.getId());
+        if (!isOwner && !userService.isAdmin(requester)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unauthorized to regenerate summary");
+        }
+
+        if (!summaryService.isAiAvailable()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "AI summaries are disabled");
+        }
+        SummaryService.GeneratedSummary generated = summaryService.summarize(
+            post.getTitle(), post.getSubtitle(), post.getContent()
+        );
+        postRepository.updateSummary(id, post.getUpdatedAt(), generated.text(), generated.source());
+        return getPostById(id, username);
+    }
+
+    private void refreshSummary(Post post) {
+        var summary = summaryService.extract(post.getSubtitle(), post.getContent());
+        post.setSummary(summary.text());
+        post.setSummarySource(summary.source());
     }
 
     public PostDto createPost(PostDto postDto, String username) {
@@ -212,6 +248,8 @@ public class PostService {
             post.setCoverImage(extractBase64Data(postDto.getCoverImage()));
         }
 
+        refreshSummary(post);
+
         post = postRepository.save(post);
         return convertToDto(post, username);
     }
@@ -243,6 +281,9 @@ public class PostService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found"));
         }
 
+        boolean proseChanged = !java.util.Objects.equals(post.getContent(), postDto.getContent())
+            || !java.util.Objects.equals(post.getSubtitle(), postDto.getSubtitle())
+            || !java.util.Objects.equals(post.getTitle(), postDto.getTitle());
         post.setTitle(postDto.getTitle());
         if (postDto.getTags() != null) {
             post.setTags(normalizeTags(postDto.getTags()));
@@ -257,6 +298,8 @@ public class PostService {
         if (postDto.getCoverImage() != null && !postDto.getCoverImage().isEmpty()) {
             post.setCoverImage(extractBase64Data(postDto.getCoverImage()));
         }
+
+        if (proseChanged || post.getSummary() == null) refreshSummary(post);
 
         post = postRepository.save(post);
         return convertToDto(post, username);
@@ -477,15 +520,10 @@ public class PostService {
             }
             dto.setCoverImage(base64Image);
         }
-        
-        if (post.getThumbnail() != null) {
-            String base64Thumb = post.getThumbnail();
-            if (!base64Thumb.startsWith("data:image")) {
-                base64Thumb = "data:image/jpeg;base64," + base64Thumb;
-            }
-            dto.setThumbnail(base64Thumb);
-        }
-        
+
+        dto.setSummary(post.getSummary());
+        dto.setSummarySource(post.getSummarySource());
+        dto.setAiSummaryAvailable(summaryService.isAiAvailable());
         dto.setLikesCount(post.getLikesCount());
         
         return dto;
