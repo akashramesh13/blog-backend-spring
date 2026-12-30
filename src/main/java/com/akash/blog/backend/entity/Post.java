@@ -12,6 +12,7 @@ import java.util.Set;
 @Document(collection = "posts")
 @Data
 public class Post {
+    public static final String STATUS_ARCHIVED = "ARCHIVED";
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_APPROVED = "APPROVED";
     public static final String STATUS_REJECTED = "REJECTED";

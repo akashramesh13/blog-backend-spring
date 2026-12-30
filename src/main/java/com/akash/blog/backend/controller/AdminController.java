@@ -79,6 +79,12 @@ public class AdminController {
         return ResponseEntity.ok(postService.updatePostStatus(id, Post.STATUS_APPROVED, admin));
     }
 
+    @PutMapping("/posts/{id}/archive")
+    public ResponseEntity<PostSummaryDto> archivePost(@PathVariable String id, Authentication authentication) {
+        User admin = userService.requireAdmin(authentication);
+        return ResponseEntity.ok(postService.updatePostStatus(id, Post.STATUS_ARCHIVED, admin));
+    }
+
     @PutMapping("/posts/{id}/reject")
     public ResponseEntity<PostSummaryDto> rejectPost(@PathVariable String id, Authentication authentication) {
         User admin = userService.requireAdmin(authentication);

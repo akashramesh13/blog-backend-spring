@@ -172,6 +172,9 @@ public class PostService {
             boolean isOwner = requester != null && post.getUser() != null && requester.getId().equals(post.getUser().getId());
             boolean isAdmin = userService.isAdmin(requester);
             if (!isOwner && !isAdmin) {
+                if (Post.STATUS_ARCHIVED.equals(status)) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Story unavailable");
+                }
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This story is awaiting admin approval");
             }
         }
@@ -293,7 +296,9 @@ public class PostService {
         post.setCategory(category);
         post.setUpdatedAt(LocalDateTime.now());
         // Edits by regular users require re-approval before appearing on the public feed
-        post.setStatus(userService.isAdmin(requester) ? Post.STATUS_APPROVED : Post.STATUS_PENDING);
+        if (!Post.STATUS_ARCHIVED.equals(post.getStatus())) {
+            post.setStatus(userService.isAdmin(requester) ? Post.STATUS_APPROVED : Post.STATUS_PENDING);
+        }
 
         if (postDto.getCoverImage() != null && !postDto.getCoverImage().isEmpty()) {
             post.setCoverImage(extractBase64Data(postDto.getCoverImage()));
