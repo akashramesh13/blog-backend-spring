@@ -28,6 +28,10 @@ class EditorialMigrationTest {
     void neverRearchivesRestoredPosts() throws Exception {
         when(mongo.exists(any(Query.class), eq("editorialMigrations"))).thenReturn(true);
         migration.run();
-        verify(mongo, never()).updateFirst(any(Query.class), any(Update.class), eq(Post.class));
+        verify(mongo).updateFirst(argThat((Query q) ->
+            q.getQueryObject().get("subtitle").toString().contains("What is life like for our four pawed companions ?")),
+            argThat((Update u) -> u.modifies("coverImage") && !u.modifies("status") && !u.modifies("content")),
+            eq(Post.class));
+        verify(mongo, times(1)).updateFirst(any(Query.class), any(Update.class), eq(Post.class));
     }
 }

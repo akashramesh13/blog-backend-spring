@@ -30,16 +30,18 @@ public class EditorialMigration implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws IOException {
-        Query version = Query.query(Criteria.where("_id").is(VERSION));
-        if (mongo.exists(version, MIGRATIONS)) return;
-
+        // The original archive marker was written even when the subtitle did not match.
         var cover = new ClassPathResource("editorial/voice-of-the-voiceless.jpg");
         var original = approved("6a643f81c61e4436de96bcd6", "Voice of the Voiceless")
-            .and("subtitle").is("The silent struggle of stray animals in urban environments.");
+            .and("subtitle").in("The silent struggle of stray animals in urban environments.",
+                "What is life like for our four pawed companions ?");
         mongo.updateFirst(Query.query(original), new Update()
             .set("subtitle", "Who gets heard in a democracy, and whose stories are left out?")
             .set("coverImage", Base64.getEncoder().encodeToString(cover.getContentAsByteArray())),
             Post.class);
+
+        Query version = Query.query(Criteria.where("_id").is(VERSION));
+        if (mongo.exists(version, MIGRATIONS)) return;
 
         ARCHIVE.forEach((id, title) -> mongo.updateFirst(Query.query(approved(id, title)),
             Update.update("status", Post.STATUS_ARCHIVED), Post.class));
