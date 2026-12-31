@@ -32,13 +32,12 @@ public class EditorialMigration implements CommandLineRunner {
     @Override
     public void run(String... args) throws IOException {
         var previous = approved("6a643f81c61e4436de96bcd6", "Voice of the Voiceless")
-            .and("subtitle").is("What is life like for our four-pawed companions?")
-            .and("updatedAt").is(LocalDateTime.parse("2026-12-30T14:51:11.047"));
+            .and("subtitle").is("The silent struggle of stray animals in urban environments.")
+            .and("updatedAt").is(LocalDateTime.parse("2026-12-31T01:53:47.883"));
         Query article = Query.query(previous);
         if (mongo.exists(article, Post.class)) {
             var essay = new ClassPathResource("editorial/voice-of-the-voiceless.json");
             mongo.updateFirst(article, new Update()
-                .set("subtitle", "The silent struggle of stray animals in urban environments.")
                 .set("content", essay.getContentAsString(StandardCharsets.UTF_8).strip())
                 .unset("summary").unset("summarySource")
                 .currentDate("updatedAt"), Post.class);
