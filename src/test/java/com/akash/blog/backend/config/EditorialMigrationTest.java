@@ -29,7 +29,7 @@ class EditorialMigrationTest {
             "6a643f81c61e4436de96bcd6".equals(q.getQueryObject().get("_id"))
                 && q.getQueryObject().containsKey("updatedAt")
                 && "Voice of the Voiceless".equals(q.getQueryObject().get("title"))),
-            argThat((Update u) -> u.modifies("coverImage") && u.modifies("content")
+            argThat((Update u) -> !u.modifies("coverImage") && u.modifies("content")
                 && u.modifies("subtitle") && u.modifies("summary") && u.modifies("summarySource")
                 && !u.modifies("status") && !u.modifies("likedBy")), eq(Post.class));
         verify(mongo, times(1)).updateFirst(any(Query.class), any(Update.class), eq(Post.class));

@@ -4,7 +4,6 @@ import com.akash.blog.backend.entity.Post;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.util.Base64;
 import java.util.Map;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
@@ -33,15 +32,13 @@ public class EditorialMigration implements CommandLineRunner {
     @Override
     public void run(String... args) throws IOException {
         var previous = approved("6a643f81c61e4436de96bcd6", "Voice of the Voiceless")
-            .and("subtitle").is("Who gets heard in a democracy, and whose stories are left out?")
-            .and("updatedAt").is(LocalDateTime.parse("2026-12-30T13:01:07.903"));
+            .and("subtitle").is("What is life like for our four-pawed companions?")
+            .and("updatedAt").is(LocalDateTime.parse("2026-12-30T14:51:11.047"));
         Query article = Query.query(previous);
         if (mongo.exists(article, Post.class)) {
-            var cover = new ClassPathResource("editorial/voice-of-the-voiceless.jpg");
-            var essay = new ClassPathResource("editorial/voice-of-the-voiceless.md");
+            var essay = new ClassPathResource("editorial/voice-of-the-voiceless.json");
             mongo.updateFirst(article, new Update()
-                .set("subtitle", "What is life like for our four-pawed companions?")
-                .set("coverImage", Base64.getEncoder().encodeToString(cover.getContentAsByteArray()))
+                .set("subtitle", "The silent struggle of stray animals in urban environments.")
                 .set("content", essay.getContentAsString(StandardCharsets.UTF_8).strip())
                 .unset("summary").unset("summarySource")
                 .currentDate("updatedAt"), Post.class);
